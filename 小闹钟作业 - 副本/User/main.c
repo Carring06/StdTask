@@ -1,0 +1,98 @@
+#include "stm32f10x.h"                  // Device header
+#include "Delay.h"
+#include "OLED.h"
+#include "Timer.h"
+#include "Key.h"
+#include "Buzzer.h"
+
+uint16_t Num=0;
+uint16_t Key_ON=0;
+uint8_t Clock = 0;
+uint16_t minute=0;
+uint16_t second=0;
+
+int main(void)
+{
+	OLED_Init();
+	Timer_Init();
+	Key_Init();
+	Buzzer_Init ();
+	
+	while (1)
+	{
+		OLED_ShowNum(2,7,Clock,1);
+		
+		if(Key_ON==1)
+		{	
+		 
+		OLED_ShowNum(1, 6, minute , 2); 
+		OLED_ShowNum(1, 11,second , 2); 
+		
+		
+		}
+		
+		else
+		{
+			if (second != 0 ||minute != 0) 
+            {
+                second = 0;
+				minute = 0;
+				OLED_ShowNum(1, 6, 00, 2);
+				OLED_ShowNum(1, 11, 00, 2);  
+            }
+		}
+		if(minute ==1&&second ==30)
+		{
+			while(Key_ON==1)
+			{
+				Buzzer_ON ();
+				Delay_ms (500);
+				Buzzer_OFF();
+				Delay_ms (500);
+				OLED_ShowNum(2,7,Clock,1);
+				OLED_ShowNum(2,7,Clock,1);
+			}
+		}	
+	}
+}
+
+void TIM2_IRQHandler(void)
+{
+	if (TIM_GetITStatus(TIM2, TIM_IT_Update) == SET)
+	{
+		if (Key_ON == 1) 
+        {
+            second++;
+			if(second ==60)
+			{
+				second =0;
+				minute+=1;
+			}
+			
+        }
+		 TIM_ClearITPendingBit(TIM2, TIM_IT_Update);
+	}
+}
+
+void EXTI15_10_IRQHandler(void)
+{
+	if(EXTI_GetITStatus(EXTI_Line11) == SET)
+    {
+			Delay_ms (20);
+			Key_ON = !Key_ON;
+      EXTI_ClearITPendingBit(EXTI_Line11); 
+			Delay_ms (20);
+	}
+	
+}	
+
+void EXTI0_IRQHandler(void)
+{
+	if(EXTI_GetITStatus(EXTI_Line0) == SET)
+	{
+		Delay_ms (20);
+		Clock=!Clock;
+		EXTI_ClearITPendingBit(EXTI_Line0); 
+		Delay_ms (20);
+	}	
+}	
