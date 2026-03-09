@@ -1,0 +1,104 @@
+/* ----------------------------------------------------------- *
+Timer.c
+为瑞萨/普中/野火等开发板适配  // 适配主流STM32开发板
+
+HCSR04超声波驱动            // 核心功能：HC-SR04驱动
+版本：V3.00                 // 驱动版本V3.00
+
+说明：
+  精度优化1.00，测量精度提升至小数点后两位  // 测距精度优化，支持小数位
+  驱动支持多种引脚配置，通过宏定义选择定时器 // 灵活配置，不用改核心代码
+  仅支持ECHO引脚映射到TIM2、TIM3、TIM4、TIM5（每个定时器的通道一或通道二） // 定时器限制
+  精度优化1.00 2024年xx月xx日更新          // 版本更新时间
+
+代码开源，欢迎第三方交流支持QAQ  // 开源声明
+
+ * --------------------   By:Cheers创作   -------------------- */
+#include "stm32f10x.h"
+#include "Timer.h"
+#include "HC_SR04.h"
+#include "OLED.H"
+
+TIM_ICInitTypeDef TIM_ICInitStructure;
+uint32_t TimeCount = 0;
+uint32_t DelayTime = 0;
+uint32_t BTim = 0;
+uint32_t ATim = 0;
+
+void Timer_Init(void)
+{
+	TimeCount = 0;
+	__TIM_CLK_ENABLE();
+	__ECHO_GPIO_CLK_ENABLE();
+	
+	GPIO_InitTypeDef GPIO_InitStructure;
+	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPD;
+	GPIO_InitStructure.GPIO_Pin = ECHO_GPIO_PIN;
+	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+	GPIO_Init(ECHO_PORT, &GPIO_InitStructure);
+	
+	TIM_InternalClockConfig(TIM);
+	
+	TIM_TimeBaseInitTypeDef TIM_TimeBaseInitStructure;
+	TIM_TimeBaseInitStructure.TIM_ClockDivision = TIM_CKD_DIV1;
+	TIM_TimeBaseInitStructure.TIM_CounterMode = TIM_CounterMode_Up;
+	TIM_TimeBaseInitStructure.TIM_Period = 100;	
+	TIM_TimeBaseInitStructure.TIM_Prescaler = 72 - 1;	
+	TIM_TimeBaseInitStructure.TIM_RepetitionCounter = 0;
+	TIM_TimeBaseInit(TIM, &TIM_TimeBaseInitStructure);
+	
+	TIM_ClearFlag(TIM, TIM_SOURCES);
+	TIM_ITConfig(TIM, TIM_SOURCES, ENABLE);		
+	TIM_ClearFlag(TIM, TIM_FLAG_Update);
+	TIM_ITConfig(TIM, TIM_FLAG_Update, ENABLE);		
+	
+	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
+	
+	NVIC_InitTypeDef NVIC_InitStructure;
+	NVIC_InitStructure.NVIC_IRQChannel = TIM_IRQn;	
+	NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
+	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 2;
+	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 2;
+	
+	NVIC_Init(&NVIC_InitStructure);
+	
+	TIM_ICInitStructure.TIM_Channel = TIM_CHANNEL;
+	TIM_ICInitStructure.TIM_ICFilter = 0;
+	TIM_ICInitStructure.TIM_ICPolarity = TIM_ICPolarity_Rising;
+	TIM_ICInitStructure.TIM_ICPrescaler = TIM_ICPSC_DIV1;
+	TIM_ICInitStructure.TIM_ICSelection = TIM_ICSelection_DirectTI;
+	TIM_PWMIConfig(TIM, &TIM_ICInitStructure);
+
+	TIM_SelectInputTrigger(TIM, TIM_TPx);
+	TIM_SelectSlaveMode(TIM, TIM_SlaveMode_Reset);
+	
+	TIM_Cmd(TIM, ENABLE);
+}
+
+void TIM2_IRQHandler()
+{
+	if(TIM_GetITStatus(TIM, TIM_SOURCES) == SET)
+	{
+		if (HCSR04_Status & 0x80)
+		{
+			HCSR04_Status |= 0x40;
+			ATim = TimeCount * 100 + TIM_GetCapture2(TIM);
+			DelayTime = ATim - BTim;
+		}
+		else if (HCSR04_Status == 0x00)
+		{
+			HCSR04_Status |= 0x80;
+			BTim = TimeCount * 100 + TIM_GetCapture2(TIM);			
+			TIM_ICInitStructure.TIM_ICPolarity = TIM_ICPolarity_Falling;
+			TIM_PWMIConfig(TIM, &TIM_ICInitStructure);
+
+		}
+		TIM_ClearITPendingBit(TIM, TIM_SOURCES);
+	}
+	if(TIM_GetITStatus(TIM, TIM_FLAG_Update) == SET)
+	{
+		TimeCount ++;
+		TIM_ClearITPendingBit(TIM, TIM_FLAG_Update);
+	}
+	
+}
